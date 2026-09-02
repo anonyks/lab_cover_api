@@ -351,7 +351,7 @@ def _libreoffice_command():
     return None
 
 
-def convert_docx_to_pdf(docx_bytes, roll_no):
+def convert_docx_to_pdf(docx_bytes, roll_no, timeout=120):
     cmd = _libreoffice_command()
     if not cmd:
         raise RuntimeError("LibreOffice not found. Install LibreOffice to generate PDF.")
@@ -362,13 +362,30 @@ def convert_docx_to_pdf(docx_bytes, roll_no):
         pdf_file = tmp_dir / f"{roll_no}.pdf"
         docx_file.write_bytes(docx_bytes)
 
-        proc = subprocess.run(
-            [cmd, "--headless", "--convert-to", "pdf", "--outdir", str(tmp_dir), str(docx_file)],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            check=False,
-        )
+        # Isolate each conversion's LibreOffice profile: concurrent requests
+        # sharing the default profile can lock each other out or hang.
+        profile_dir = tmp_dir / "lo_profile"
+        profile_dir.mkdir(exist_ok=True)
+
+        try:
+            proc = subprocess.run(
+                [
+                    cmd,
+                    f"-env:UserInstallation={profile_dir.as_uri()}",
+                    "--headless",
+                    "--convert-to", "pdf",
+                    "--outdir", str(tmp_dir),
+                    str(docx_file),
+                ],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                check=False,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            raise RuntimeError(f"PDF conversion timed out after {timeout}s.")
+
         if proc.returncode != 0 or not pdf_file.exists():
             raise RuntimeError(f"PDF conversion failed.\n{proc.stdout.strip()}")
 
