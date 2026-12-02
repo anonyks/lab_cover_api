@@ -1,0 +1,11 @@
+.git
+.claude
+__pycache__
+*.py[cod]
+*_cover.pdf
+bct_info/*.pdf
+*.zip
+logs/
+.venv/
+venv/
+.DS_Store

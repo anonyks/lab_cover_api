@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import textwrap
+import threading
 import zipfile
 from pathlib import Path
 
@@ -24,6 +25,10 @@ NUMMETH_TEMPLATE_PATH = BASE_DIR / "bct_info" / "nummeth_cover.docx"
 CSV_PATH = BASE_DIR / "bct_info" / "BCT081_students_data.csv"
 
 NUMMETH_DEFAULT_LAB = ".........."  # matches blank dots in nummeth_cover.docx
+
+# One LibreOffice at a time (about 250 MB each), so small servers don't run out
+# of memory. Other requests wait their turn.
+_CONVERT_LOCK = threading.Lock()
 
 ID_NUMERIC_RE = re.compile(r"\d{1,3}")
 ID_SHORT_RE = re.compile(r"\d{3}BCT\d{3}")
@@ -368,21 +373,22 @@ def convert_docx_to_pdf(docx_bytes, roll_no, timeout=120):
         profile_dir.mkdir(exist_ok=True)
 
         try:
-            proc = subprocess.run(
-                [
-                    cmd,
-                    f"-env:UserInstallation={profile_dir.as_uri()}",
-                    "--headless",
-                    "--convert-to", "pdf",
-                    "--outdir", str(tmp_dir),
-                    str(docx_file),
-                ],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                check=False,
-                timeout=timeout,
-            )
+            with _CONVERT_LOCK:
+                proc = subprocess.run(
+                    [
+                        cmd,
+                        f"-env:UserInstallation={profile_dir.as_uri()}",
+                        "--headless",
+                        "--convert-to", "pdf",
+                        "--outdir", str(tmp_dir),
+                        str(docx_file),
+                    ],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.STDOUT,
+                    text=True,
+                    check=False,
+                    timeout=timeout,
+                )
         except subprocess.TimeoutExpired:
             raise RuntimeError(f"PDF conversion timed out after {timeout}s.")
 
