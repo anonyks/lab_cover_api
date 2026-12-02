@@ -3,8 +3,10 @@ import argparse
 import csv
 import datetime as dt
 import html
+import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -356,6 +358,25 @@ def _libreoffice_command():
     return None
 
 
+def _run_office(args, timeout):
+    """Run LibreOffice. On timeout, kill everything it started: soffice is only a
+    launcher, and a leftover soffice.bin would keep holding memory."""
+    posix = os.name == "posix"
+    proc = subprocess.Popen(
+        args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, start_new_session=posix
+    )
+    try:
+        output, _ = proc.communicate(timeout=timeout)
+    except BaseException:
+        if posix:
+            os.killpg(proc.pid, signal.SIGKILL)
+        else:
+            proc.kill()
+        proc.communicate()
+        raise
+    return proc.returncode, output
+
+
 def convert_docx_to_pdf(docx_bytes, roll_no, timeout=120):
     cmd = _libreoffice_command()
     if not cmd:
@@ -367,33 +388,37 @@ def convert_docx_to_pdf(docx_bytes, roll_no, timeout=120):
         pdf_file = tmp_dir / f"{roll_no}.pdf"
         docx_file.write_bytes(docx_bytes)
 
-        # Isolate each conversion's LibreOffice profile: concurrent requests
-        # sharing the default profile can lock each other out or hang.
-        profile_dir = tmp_dir / "lo_profile"
-        profile_dir.mkdir(exist_ok=True)
+        # A profile of its own keeps LibreOffice away from the user's default one.
+        # COVER_LO_PROFILE keeps it between requests, which skips the slow
+        # first-start setup on small servers (safe because of _CONVERT_LOCK).
+        kept = os.environ.get("COVER_LO_PROFILE")
+        profile_dir = Path(kept).resolve() if kept else tmp_dir / "lo_profile"
 
-        try:
-            with _CONVERT_LOCK:
-                proc = subprocess.run(
+        with _CONVERT_LOCK:
+            profile_dir.mkdir(parents=True, exist_ok=True)
+            ok = False
+            try:
+                code, output = _run_office(
                     [
                         cmd,
                         f"-env:UserInstallation={profile_dir.as_uri()}",
-                        "--headless",
+                        "--headless", "--norestore", "--nologo", "--nodefault", "--nolockcheck",
                         "--convert-to", "pdf",
                         "--outdir", str(tmp_dir),
                         str(docx_file),
                     ],
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.STDOUT,
-                    text=True,
-                    check=False,
-                    timeout=timeout,
+                    timeout,
                 )
-        except subprocess.TimeoutExpired:
-            raise RuntimeError(f"PDF conversion timed out after {timeout}s.")
+                ok = code == 0 and pdf_file.exists()
+            except subprocess.TimeoutExpired:
+                raise RuntimeError(f"PDF conversion timed out after {timeout}s.")
+            finally:
+                # a failed run can leave a kept profile broken, so start fresh next time
+                if kept and not ok:
+                    shutil.rmtree(profile_dir, ignore_errors=True)
 
-        if proc.returncode != 0 or not pdf_file.exists():
-            raise RuntimeError(f"PDF conversion failed.\n{proc.stdout.strip()}")
+        if not ok:
+            raise RuntimeError(f"PDF conversion failed.\n{output.strip()}")
 
         return pdf_file.read_bytes()
 

@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+import os
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -13,6 +15,11 @@ app = FastAPI(title="Thapathali Cover API", version="1.0.0")
 
 BASE_DIR = Path(__file__).resolve().parent
 UI_HTML_PATH = BASE_DIR / "cover_ui.html"
+
+# Limits for small servers: how many covers may be running or waiting at once,
+# and how long any text field may be.
+_PENDING = threading.BoundedSemaphore(int(os.getenv("COVER_MAX_PENDING", "5")))
+MAX_FIELD = 200
 
 
 def load_ui_html():
@@ -49,6 +56,10 @@ def ui():
 
 @app.post("/generate")
 def generate_cover(payload: CoverRequest):
+    if any(isinstance(v, str) and len(v) > MAX_FIELD for v in payload.model_dump().values()):
+        raise HTTPException(status_code=400, detail=f"A field is too long ({MAX_FIELD} characters at most).")
+    if not _PENDING.acquire(blocking=False):
+        raise HTTPException(status_code=503, detail="Server is busy, try again in a minute.")
     try:
         roll_no, pdf_bytes, meta = generate_cover_pdf(
             student_id=payload.id,
@@ -68,6 +79,8 @@ def generate_cover(payload: CoverRequest):
         raise HTTPException(status_code=500, detail=str(exc))
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Unexpected error: {exc}")
+    finally:
+        _PENDING.release()
 
     download_name = build_output_filename(
         mode=meta["mode"],
