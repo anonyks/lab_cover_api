@@ -49,19 +49,13 @@
             -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
         }
         .header p { margin-top: 8px; color: var(--muted); font-size: 14px; }
-        .mode-switch {
-            display: flex; background: var(--surface); border: 1px solid var(--border);
-            border-radius: 12px; padding: 4px; margin-bottom: 28px; gap: 4px;
+        .mode-link {
+            display: block; margin: 18px auto 0; padding: 7px 14px;
+            background: transparent; border: 1px solid var(--border); border-radius: 99px;
+            font-size: 12px; color: var(--muted); cursor: pointer;
+            transition: color .15s, border-color .15s;
         }
-        .mode-btn {
-            flex: 1; padding: 10px 16px; border: none; border-radius: 9px;
-            font-size: 14px; font-weight: 500; cursor: pointer;
-            transition: all .2s; background: transparent; color: var(--muted);
-        }
-        .mode-btn.active {
-            background: var(--accent); color: #fff;
-            box-shadow: 0 2px 12px rgba(99,102,241,.4);
-        }
+        .mode-link:hover { color: var(--ink); border-color: var(--accent); }
         .card {
             background: var(--surface); border: 1px solid var(--border);
             border-radius: 20px; padding: 28px; position: relative; overflow: hidden;
@@ -166,11 +160,6 @@
         <p>Generate lab cover PDFs for BCT 081 batch</p>
     </div>
 
-    <div class="mode-switch">
-        <button class="mode-btn active" id="mode-lab" type="button" onclick="setMode('lab')">&#128196; Lab Report</button>
-        <button class="mode-btn" id="mode-nm" type="button" onclick="setMode('nummeth')">&#x221E; Numerical Methods</button>
-    </div>
-
     <div class="card">
         <form id="cover-form" autocomplete="off">
 
@@ -194,7 +183,7 @@
                 </div>
                 <div class="field">
                     <label for="title">Report Title</label>
-                    <input type="text" id="title" placeholder="Stack Applications" />
+                    <input type="text" id="title" placeholder="Socket Programming" />
                 </div>
                 <div id="field-depart" class="field full">
                     <label for="depart">Department <span style="color:#4b5563;font-weight:400">(optional override)</span></label>
@@ -270,6 +259,8 @@
         </form>
         <div id="status-bar" class="status-bar"></div>
     </div>
+
+    <button class="mode-link" id="mode-toggle" type="button"></button>
 </div>
 
 <script>
@@ -290,7 +281,9 @@
     const labnumEl        = document.getElementById('labnum');
     const titleEl         = document.getElementById('title');
     const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+    const modeToggleEl    = document.getElementById('mode-toggle');
     let currentMode = 'lab';
+    modeToggleEl.addEventListener('click', () => setMode(currentMode === 'lab' ? 'nummeth' : 'lab'));
 
     function pick(v) { const t = (v || '').trim(); return t || undefined; }
 
@@ -315,9 +308,8 @@
 
     function setMode(mode) {
         currentMode = mode;
-        document.getElementById('mode-lab').classList.toggle('active', mode === 'lab');
-        document.getElementById('mode-nm').classList.toggle('active', mode === 'nummeth');
         const isNm = mode === 'nummeth';
+        modeToggleEl.textContent = isNm ? '← Back to Lab Report' : 'Numerical Methods cover';
 
         fieldDepartEl.classList.toggle('hidden', isNm);
         departEl.disabled = isNm;
@@ -334,7 +326,7 @@
 
         labnumLabelEl.textContent = isNm ? 'Lab Sheet Number' : 'Lab Number';
         labnumEl.placeholder = isNm ? 'Optional (blank = ..........)' : '3';
-        titleEl.placeholder = isNm ? 'Bisection Method' : 'Stack Applications';
+        titleEl.placeholder = isNm ? 'Bisection Method' : 'Socket Programming';
         submitBtn.querySelector('.btn-text').textContent = isNm ? 'Generate Nummeth PDF' : 'Generate PDF';
         clearStatus();
     }
